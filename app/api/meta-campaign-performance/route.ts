@@ -7,7 +7,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  fetchMetaCampaigns, fetchEtzMetaCampaigns, fetchMetaCampaignUtmTags, fetchMetaAdsets, fetchEtzMetaAdsets, type MetaAdset,
+  fetchMetaCampaigns, fetchEtzMetaCampaigns, fetchMetaCampaignUtmTags, fetchMetaUtmTagsForCampaigns, fetchMetaAdsets, fetchEtzMetaAdsets, type MetaAdset,
   META_PP_ACCOUNT_ID, META_ETZ_ACCOUNT_ID, META_ETZ_OWN_ACCOUNT_ID, type MetaCampaign,
 } from '@/lib/meta-ads';
 import { fetchFacebookCampaignRevenue } from '@/lib/google-analytics';
@@ -83,9 +83,16 @@ export async function GET(req: NextRequest) {
     fetchFacebookCampaignRevenue(start, end, 'pp'),
     fetchFacebookCampaignRevenue(start, end, 'etz'),
   ]);
+  // campaigns that spent but whose ads the account-wide lookup didn't reach: read their ads directly
+  const etzTags = { ...etzTagsShared, ...etzTagsOwn };
+  const missing = (camps: MetaCampaign[], tags: Record<string, string[]>) => camps.filter(c => c.spend > 0 && !(tags[c.id]?.length)).map(c => c.id);
+  const [ppExtra, etzExtra] = await Promise.all([
+    safe(fetchMetaUtmTagsForCampaigns(missing(ppCamps, ppTags)), {} as Record<string, string[]>),
+    safe(fetchMetaUtmTagsForCampaigns(missing(etzCamps, etzTags)), {} as Record<string, string[]>),
+  ]);
   return NextResponse.json({
     month, range: { start, end },
-    pp: build(ppCamps, ppTags, ppAdsets, ppGa),
-    etz: build(etzCamps, { ...etzTagsShared, ...etzTagsOwn }, etzAdsets, etzGa),
+    pp: build(ppCamps, { ...ppTags, ...ppExtra }, ppAdsets, ppGa),
+    etz: build(etzCamps, { ...etzTags, ...etzExtra }, etzAdsets, etzGa),
   }, { headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=86400' } });
 }

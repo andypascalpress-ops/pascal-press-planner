@@ -344,6 +344,37 @@ export async function fetchMetaCampaignUtmTags(adAccountId: string): Promise<Rec
 }
 
 
+/**
+ * utm_campaign tags used by the ads of specific campaigns (read campaign by campaign). The account-wide lookup above stops
+ * after 800 ads, oldest first, so new campaigns in a large account can be missed; this covers the campaigns that spent.
+ */
+export async function fetchMetaUtmTagsForCampaigns(campaignIds: string[]): Promise<Record<string, string[]>> {
+  if (!ACCESS_TOKEN || !campaignIds.length) return {};
+  const entries = await Promise.all(campaignIds.slice(0, 25).map(async id => {
+    const found = new Set<string>();
+    const params = new URLSearchParams({ fields: 'creative{url_tags,object_story_spec,asset_feed_spec}', limit: '100', access_token: ACCESS_TOKEN! });
+    let next: string | null = `${META_GRAPH_API}/${id}/ads?${params}`;
+    try {
+      for (let page = 0; next && page < 5; page++) {
+        const res: Response = await fetch(next, { cache: 'no-store' });
+        if (!res.ok) break;
+        const json = await res.json() as { data?: { creative?: unknown }[]; paging?: { next?: string } };
+        for (const ad of json.data ?? []) {
+          for (const m of JSON.stringify(ad.creative ?? {}).matchAll(/utm_campaign=([^&"\\\s]+)/g)) {
+            let v = m[1]!;
+            try { v = decodeURIComponent(v); } catch { /* keep raw */ }
+            found.add(v);
+          }
+        }
+        next = json.paging?.next ?? null;
+      }
+    } catch { /* leave this campaign without tags */ }
+    return [id, [...found]] as [string, string[]];
+  }));
+  return Object.fromEntries(entries.filter(([, v]) => v.length));
+}
+
+
 // ---------------------------------------------------------------------------
 // Ad set level spend, so Google Analytics campaign names that mirror an ad set name can be matched to spend
 // ---------------------------------------------------------------------------
