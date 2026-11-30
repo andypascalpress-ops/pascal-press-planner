@@ -124,6 +124,6 @@ export async function GET() {
     pp:  { mobile: ppMobile,  desktop: ppDesktop  },
     etz: { mobile: etzMobile, desktop: etzDesktop },
   }, {
-    headers: { 'Cache-Control': 'public, s-maxage=14400, stale-while-revalidate=3600' },
+    headers: { 'Cache-Control': 'public, s-maxage=14400, stale-while-revalidate=86400' },
   });
 }

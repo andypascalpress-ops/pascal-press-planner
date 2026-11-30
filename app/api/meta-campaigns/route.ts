@@ -77,6 +77,6 @@ export async function GET(request: Request) {
       error:     etzError,
     },
   }, {
-    headers: { 'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=60' },
+    headers: { 'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=86400' },
   });
 }

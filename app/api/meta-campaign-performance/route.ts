@@ -87,5 +87,5 @@ export async function GET(req: NextRequest) {
     month, range: { start, end },
     pp: build(ppCamps, ppTags, ppAdsets, ppGa),
     etz: build(etzCamps, { ...etzTagsShared, ...etzTagsOwn }, etzAdsets, etzGa),
-  }, { headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=300' } });
+  }, { headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=86400' } });
 }

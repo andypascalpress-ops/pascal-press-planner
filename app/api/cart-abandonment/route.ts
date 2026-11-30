@@ -24,6 +24,6 @@ export async function GET(req: Request) {
 
   const data = await fetchCartAbandonment(start, today);
   return NextResponse.json({ ...data, days }, {
-    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=60' },
+    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400' },
   });
 }
