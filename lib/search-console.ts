@@ -5,9 +5,9 @@
  * existing GOOGLE_ANALYTICS_SERVICE_ACCOUNT_JSON if that's set. The service account's email must be added as a user
  * (Restricted is enough) on each Search Console property.
  *
- * Sites: GSC_PP_SITE / GSC_ETZ_SITE, defaulting to the domain properties https://pascalpress.com.au/ (URL-prefix property) and
- * sc-domain:exceltestzone.com.au. Use the exact property name shown in Search Console (a URL-prefix property looks like
- * https://www.example.com.au/).
+ * Sites: GSC_PP_SITE / GSC_ETZ_SITE, defaulting to the URL-prefix properties https://pascalpress.com.au/ and
+ * https://www.exceltestzone.com.au/ (the main websites; blog.pascalpress.com.au and the learning.* app subdomains are
+ * separate properties). Use the exact property name shown in Search Console.
  */
 import { createSign } from 'crypto';
 
@@ -20,7 +20,7 @@ export const SITE_LABEL: Record<SeoSite, string> = { pp: 'Pascal Press', etz: 'E
 export function siteProperty(site: SeoSite): string {
   return site === 'pp'
     ? (process.env.GSC_PP_SITE || 'https://pascalpress.com.au/')
-    : (process.env.GSC_ETZ_SITE || 'sc-domain:exceltestzone.com.au');
+    : (process.env.GSC_ETZ_SITE || 'https://www.exceltestzone.com.au/');
 }
 /** Searches that count as "brand" for each site (searched case-insensitively). */
 export const BRAND_PATTERN: Record<SeoSite, RegExp> = {
