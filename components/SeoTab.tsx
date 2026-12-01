@@ -6,6 +6,7 @@
  * top searches, quick wins (positions 8–20), biggest gains and drops, and top / losing pages.
  */
 import { useEffect, useMemo, useState } from 'react';
+import AeoSection from './AeoSection';
 
 type Site = 'pp' | 'etz';
 interface QRow { query: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number | null; prevPosition: number | null; brand: boolean }
@@ -113,6 +114,7 @@ function ClicksChart({ data, color }: { data: { date: string; clicks: number }[]
 export default function SeoTab() {
   const [site, setSite] = useState<Site>('pp');
   const [days, setDays] = useState(28);
+  const [mode, setMode] = useState<'seo' | 'aeo'>('seo');
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<Status | null>(null);
@@ -144,10 +146,13 @@ export default function SeoTab() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-500">SEO</p>
-            <h2 className="text-2xl font-bold text-gray-900">Google search performance</h2>
-            {r && <p className="text-sm text-gray-500">{day(r.period.start)} – {day(r.period.end)} vs {day(r.previous.start)} – {day(r.previous.end)} · Search Console runs about 3 days behind</p>}
+            <h2 className="text-2xl font-bold text-gray-900">{mode === 'seo' ? 'Google search performance' : 'AI assistants (AEO)'}</h2>
+            {mode === 'seo' && r && <p className="text-sm text-gray-500">{day(r.period.start)} – {day(r.period.end)} vs {day(r.previous.start)} – {day(r.previous.end)} · Search Console runs about 3 days behind</p>}
           </div>
           <div className="flex flex-wrap gap-2">
+            <div className="flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+              {([['seo', 'Google search (SEO)'], ['aeo', 'AI assistants (AEO)']] as const).map(([k, label]) => <button key={k} onClick={() => setMode(k)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mode === k ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{label}</button>)}
+            </div>
             <div className="flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
               {SITES.map(s => <button key={s.key} onClick={() => setSite(s.key)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${site === s.key ? 'text-white' : 'text-gray-600 hover:bg-gray-100'}`} style={site === s.key ? { background: s.color } : undefined}>{s.label}</button>)}
             </div>
@@ -157,7 +162,9 @@ export default function SeoTab() {
           </div>
         </div>
 
-        {setupProblem && status && (
+        {mode === 'aeo' && <AeoSection site={site} days={days} color={color} />}
+
+        {mode === 'seo' && setupProblem && status && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">Search Console isn&rsquo;t connected for {SITES.find(s => s.key === site)!.label} yet</p>
             {setupProblem === 'no-key'
@@ -166,10 +173,10 @@ export default function SeoTab() {
           </div>
         )}
 
-        {loading && <div className="h-64 animate-pulse rounded-2xl bg-gray-100" />}
-        {!loading && report?.error && !setupProblem && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Couldn&rsquo;t load Search Console: {report.error}</div>}
+        {mode === 'seo' && loading && <div className="h-64 animate-pulse rounded-2xl bg-gray-100" />}
+        {mode === 'seo' && !loading && report?.error && !setupProblem && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Couldn&rsquo;t load Search Console: {report.error}</div>}
 
-        {!loading && r && (
+        {mode === 'seo' && !loading && r && (
           <>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {([

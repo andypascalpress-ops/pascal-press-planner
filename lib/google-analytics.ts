@@ -1801,3 +1801,70 @@ export async function fetchFacebookCampaignRevenue(startDate: string, endDate: s
     return [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// AI assistant traffic (AEO): visits referred by ChatGPT, Perplexity, Gemini, Copilot, Claude and similar
+// ---------------------------------------------------------------------------
+
+export const AI_SOURCE_PATTERN = '(chatgpt|openai|perplexity|gemini\.google|bard\.google|copilot|claude\.ai|anthropic|deepseek|meta\.ai|grok|you\.com|mistral|phind)';
+
+/** Friendly name for an AI referrer source. */
+export function aiAssistantName(source: string): string {
+  const s = source.toLowerCase();
+  if (/chatgpt|openai/.test(s)) return 'ChatGPT';
+  if (/perplexity/.test(s)) return 'Perplexity';
+  if (/gemini|bard/.test(s)) return 'Gemini';
+  if (/copilot/.test(s)) return 'Microsoft Copilot';
+  if (/claude|anthropic/.test(s)) return 'Claude';
+  if (/deepseek/.test(s)) return 'DeepSeek';
+  if (/meta\.ai/.test(s)) return 'Meta AI';
+  if (/grok/.test(s)) return 'Grok';
+  return source;
+}
+
+export interface AiTraffic {
+  totalSessions: number;
+  aiSessions: number; aiUsers: number; aiNewUsers: number; aiEngagementRate: number | null;
+  byAssistant: { assistant: string; sessions: number; users: number }[];
+  byDate: { date: string; sessions: number }[];
+  landingPages: { page: string; sessions: number; assistants: string[] }[];
+}
+
+/** Sessions referred by AI assistants for a property and date range (traffic only, no revenue). */
+export async function fetchAiAssistantTraffic(property: 'pp' | 'etz', startDate: string, endDate: string): Promise<AiTraffic> {
+  const base = property === 'pp' ? GA4_BASE : GA4_ETZ_BASE;
+  if (property === 'etz' && !GA4_ETZ_PROPERTY_ID) throw new Error('GOOGLE_ANALYTICS_ETZ_PROPERTY_ID is not set');
+  const token = await getAccessToken();
+  const dateRanges = [{ startDate, endDate }];
+  const aiFilter = { filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'PARTIAL_REGEXP', value: AI_SOURCE_PATTERN, caseSensitive: false } } };
+  const [total, bySource, byDate, byPage] = await Promise.all([
+    runReportOnProperty(token, base, { dateRanges, metrics: [{ name: 'sessions' }] }),
+    runReportOnProperty(token, base, { dateRanges, dimensions: [{ name: 'sessionSource' }], metrics: [{ name: 'sessions' }, { name: 'totalUsers' }, { name: 'newUsers' }, { name: 'engagedSessions' }], dimensionFilter: aiFilter, limit: 100 }),
+    runReportOnProperty(token, base, { dateRanges, dimensions: [{ name: 'date' }], metrics: [{ name: 'sessions' }], dimensionFilter: aiFilter, limit: 400 }),
+    runReportOnProperty(token, base, { dateRanges, dimensions: [{ name: 'landingPage' }, { name: 'sessionSource' }], metrics: [{ name: 'sessions' }], dimensionFilter: aiFilter, orderBys: [{ metric: { metricName: 'sessions' }, desc: true }], limit: 500 }),
+  ]);
+  const num = (v: unknown) => Number(v ?? 0);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = (r: any): any[] => r?.rows ?? [];
+  const assistants = new Map<string, { sessions: number; users: number }>();
+  let aiSessions = 0, aiUsers = 0, aiNewUsers = 0, engaged = 0;
+  for (const r of rows(bySource)) {
+    const name = aiAssistantName(r.dimensionValues[0].value);
+    const s = num(r.metricValues[0].value), u = num(r.metricValues[1].value);
+    aiSessions += s; aiUsers += u; aiNewUsers += num(r.metricValues[2].value); engaged += num(r.metricValues[3].value);
+    const e = assistants.get(name) ?? { sessions: 0, users: 0 }; e.sessions += s; e.users += u; assistants.set(name, e);
+  }
+  const pages = new Map<string, { sessions: number; assistants: Set<string> }>();
+  for (const r of rows(byPage)) {
+    const page = r.dimensionValues[0].value || '(not set)';
+    const e = pages.get(page) ?? { sessions: 0, assistants: new Set<string>() };
+    e.sessions += num(r.metricValues[0].value); e.assistants.add(aiAssistantName(r.dimensionValues[1].value)); pages.set(page, e);
+  }
+  return {
+    totalSessions: num(rows(total)[0]?.metricValues?.[0]?.value),
+    aiSessions, aiUsers, aiNewUsers, aiEngagementRate: aiSessions ? engaged / aiSessions : null,
+    byAssistant: [...assistants.entries()].map(([assistant, v]) => ({ assistant, ...v })).sort((a, b) => b.sessions - a.sessions),
+    byDate: rows(byDate).map(r => { const d = r.dimensionValues[0].value as string; return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, sessions: num(r.metricValues[0].value) }; }).sort((a, b) => a.date.localeCompare(b.date)),
+    landingPages: [...pages.entries()].map(([page, v]) => ({ page, sessions: v.sessions, assistants: [...v.assistants] })).sort((a, b) => b.sessions - a.sessions).slice(0, 25),
+  };
+}

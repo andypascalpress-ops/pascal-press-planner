@@ -142,3 +142,51 @@ export async function fetchSeoReport(site: SeoSite, days: number): Promise<SeoRe
     losingPages: pageRows.filter(r => r.prevClicks != null && r.prevClicks >= 20 && r.clicks < r.prevClicks * 0.75).sort((a, b) => (a.clicks - (a.prevClicks ?? 0)) - (b.clicks - (b.prevClicks ?? 0))).slice(0, 15),
   };
 }
+
+// ---------------------------------------------------------------------------
+// AEO: question-style and conversational searches (the kind people also ask AI assistants, and that trigger AI Overviews)
+// ---------------------------------------------------------------------------
+
+const QUESTION_START = /^(how|what|which|why|when|where|who|is|are|can|could|do|does|should|will|would|best|top|recommended|good)\b/i;
+const TOPICS: [string, RegExp][] = [
+  ['NAPLAN', /naplan/i], ['Selective schools', /selective/i], ['Opportunity Class', /opportunity class|\boc\b/i],
+  ['Scholarship', /scholarship/i], ['HSC', /\bhsc\b|year 1[12]\b/i], ['Maths', /math/i], ['English & reading', /english|reading|comprehension|writing|spelling|grammar/i],
+  ['Practice tests', /practice|test|exam|past paper/i], ['Workbooks & books', /book|workbook/i], ['Kindergarten / early years', /kinder|prep|foundation|early|preschool/i],
+];
+
+export interface AeoQuestionRow { query: string; clicks: number; impressions: number; ctr: number; position: number; kind: 'question' | 'conversational' }
+export interface AeoQuestions {
+  questionCount: number; clicks: number; impressions: number; prevClicks: number; prevImpressions: number;
+  top: AeoQuestionRow[];
+  /** Questions with plenty of searches where you're not in the top 5: content to write or improve. */
+  gaps: AeoQuestionRow[];
+  topics: { topic: string; impressions: number; clicks: number; questions: number }[];
+}
+
+export async function fetchQuestionSearches(site: SeoSite, days: number): Promise<AeoQuestions> {
+  const end = new Date(); end.setUTCDate(end.getUTCDate() - 3);
+  const start = new Date(end); start.setUTCDate(start.getUTCDate() - (days - 1));
+  const pEnd = new Date(start); pEnd.setUTCDate(pEnd.getUTCDate() - 1);
+  const pStart = new Date(pEnd); pStart.setUTCDate(pStart.getUTCDate() - (days - 1));
+  const [cur, prev] = await Promise.all([
+    query(site, { startDate: ymd(start), endDate: ymd(end), dimensions: ['query'], rowLimit: 25000 }),
+    query(site, { startDate: ymd(pStart), endDate: ymd(pEnd), dimensions: ['query'], rowLimit: 25000 }),
+  ]);
+  const classify = (q: string): AeoQuestionRow['kind'] | null =>
+    QUESTION_START.test(q) || q.includes('?') ? 'question' : q.trim().split(/\s+/).length >= 6 ? 'conversational' : null;
+  const pick = (rows: GscRow[]) => rows.filter(r => classify(r.keys[0]!) !== null);
+  const c = pick(cur), p = pick(prev);
+  const rowsOut: AeoQuestionRow[] = c.map(r => ({ query: r.keys[0]!, clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r1(r.position), kind: classify(r.keys[0]!)! }));
+  const topics = TOPICS.map(([topic, re]) => {
+    const m = rowsOut.filter(r => re.test(r.query));
+    return { topic, impressions: m.reduce((s, r) => s + r.impressions, 0), clicks: m.reduce((s, r) => s + r.clicks, 0), questions: m.length };
+  }).filter(t => t.questions > 0).sort((a, b) => b.impressions - a.impressions);
+  return {
+    questionCount: rowsOut.length,
+    clicks: c.reduce((s, r) => s + r.clicks, 0), impressions: c.reduce((s, r) => s + r.impressions, 0),
+    prevClicks: p.reduce((s, r) => s + r.clicks, 0), prevImpressions: p.reduce((s, r) => s + r.impressions, 0),
+    top: rowsOut.slice().sort((a, b) => b.impressions - a.impressions).slice(0, 40),
+    gaps: rowsOut.filter(r => r.impressions >= 30 && r.position > 5).sort((a, b) => b.impressions - a.impressions).slice(0, 25),
+    topics,
+  };
+}
