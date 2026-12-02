@@ -6,7 +6,7 @@
  * Planner login only; never cached. Read-only.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { META_ESG_ACCOUNT_ID } from '@/lib/meta-ads';
+import { META_ESG_ACCOUNT_ID, META_PP_ACCOUNT_ID } from '@/lib/meta-ads';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -32,9 +32,44 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Please sign in to the planner first.' }, { status: 401, headers: NO_STORE });
   }
   const token = process.env.META_ADS_ACCESS_TOKEN ?? '';
-  if (!token || !META_ESG_ACCOUNT_ID) return NextResponse.json({ error: 'Meta is not configured' }, { status: 503, headers: NO_STORE });
-
   const sp = req.nextUrl.searchParams;
+  // ?account=pp reads the Pascal Press account (shared with legacy ETZ ads, which are left out by name); default is Excel Study Guides
+  const isPp = sp.get('account') === 'pp';
+  const ACCOUNT = isPp ? (META_PP_ACCOUNT_ID.startsWith('act_') ? META_PP_ACCOUNT_ID : META_PP_ACCOUNT_ID && `act_${META_PP_ACCOUNT_ID}`) : META_ESG_ACCOUNT_ID;
+  if (!token || !ACCOUNT) return NextResponse.json({ error: 'Meta is not configured' }, { status: 503, headers: NO_STORE });
+
+  // ?settings=1 returns campaign / ad set settings only (objective, budget, optimisation, audience, placements)
+  if (sp.get('settings') === '1') {
+    try {
+      const sets: any[] = [];
+      let nx: string | null = `${GRAPH}/${ACCOUNT}/adsets?${new URLSearchParams({
+        access_token: token, limit: '100', effective_status: JSON.stringify(['ACTIVE', 'PAUSED']),
+        fields: 'name,effective_status,optimization_goal,billing_event,bid_strategy,daily_budget,lifetime_budget,destination_type,attribution_spec,promoted_object,campaign{name,objective,buying_type,bid_strategy,daily_budget,smart_promotion_type},targeting{age_min,age_max,genders,geo_locations,custom_audiences,excluded_custom_audiences,flexible_spec,targeting_automation,publisher_platforms,facebook_positions,instagram_positions,device_platforms},learning_stage_info',
+      })}`;
+      for (let i = 0; nx && i < 6; i++) {
+        const j: any = await graph(nx);
+        sets.push(...(j.data ?? []));
+        const raw: string | undefined = j.paging?.next;
+        if (raw) { const u = new URL(raw); if (!u.searchParams.get('access_token')) u.searchParams.set('access_token', token); nx = u.toString(); } else nx = null;
+      }
+      const out = sets.filter(s => !isPp || !/ETZ/i.test(String(s.campaign?.name ?? ''))).map(s => ({
+        adset: s.name, status: s.effective_status, campaign: s.campaign?.name, objective: s.campaign?.objective, buying: s.campaign?.buying_type, smart: s.campaign?.smart_promotion_type ?? null,
+        campaignBudget: s.campaign?.daily_budget ?? null, adsetBudget: s.daily_budget ?? s.lifetime_budget ?? null, bid: s.bid_strategy ?? s.campaign?.bid_strategy ?? null,
+        optimisation: s.optimization_goal, billing: s.billing_event, destination: s.destination_type ?? null, attribution: s.attribution_spec ?? null,
+        pixelEvent: s.promoted_object?.custom_event_type ?? null, learning: s.learning_stage_info?.status ?? null,
+        targeting: s.targeting ? {
+          age: `${s.targeting.age_min ?? '?'}-${s.targeting.age_max ?? '?'}`, genders: s.targeting.genders ?? null,
+          countries: s.targeting.geo_locations?.countries ?? null, geoTypes: Object.keys(s.targeting.geo_locations ?? {}),
+          customAudiences: (s.targeting.custom_audiences ?? []).map((a: any) => a.name), excluded: (s.targeting.excluded_custom_audiences ?? []).map((a: any) => a.name),
+          interests: (s.targeting.flexible_spec ?? []).flatMap((f: any) => Object.entries(f).flatMap(([k, v]) => (v as any[]).map(x => `${k}:${x.name}`))).slice(0, 20),
+          advantageAudience: s.targeting.targeting_automation?.advantage_audience ?? null,
+          placements: s.targeting.publisher_platforms ? { platforms: s.targeting.publisher_platforms, fb: s.targeting.facebook_positions, ig: s.targeting.instagram_positions } : 'automatic (Advantage+)',
+        } : null,
+      }));
+      return NextResponse.json({ account: isPp ? 'pp' : 'esg', adsets: out }, { headers: NO_STORE });
+    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'failed' }, { status: 502, headers: NO_STORE }); }
+  }
+
   let start = sp.get('start') ?? '', end = sp.get('end') ?? '';
   if (!ymd.test(start) || !ymd.test(end)) {
     const days = Math.max(1, Math.min(180, parseInt(sp.get('days') ?? '30', 10) || 30));
@@ -44,7 +79,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const rows: any[] = [];
-    let next: string | null = `${GRAPH}/${META_ESG_ACCOUNT_ID}/insights?${new URLSearchParams({
+    let next: string | null = `${GRAPH}/${ACCOUNT}/insights?${new URLSearchParams({
       level: 'ad', time_range: JSON.stringify({ since: start, until: end }), limit: '200', access_token: token,
       fields: 'ad_id,ad_name,campaign_name,adset_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpm,actions,action_values,purchase_roas,video_play_actions,video_thruplay_watched_actions,video_p25_watched_actions,video_p75_watched_actions,video_avg_time_watched_actions',
     })}`;
@@ -55,7 +90,7 @@ export async function GET(req: NextRequest) {
       if (raw) { const u = new URL(raw); if (!u.searchParams.get('access_token')) u.searchParams.set('access_token', token); next = u.toString(); } else next = null;
     }
 
-    const ads = rows.map(r => {
+    const ads = rows.filter(r => !isPp || !/ETZ/i.test(String(r.campaign_name ?? ''))).map(r => {
       const spend = parseFloat(r.spend ?? '0') || 0, imp = parseInt(r.impressions ?? '0', 10) || 0;
       const purchases = act(r.actions, 'omni_purchase') || act(r.actions, 'purchase');
       const value = act(r.action_values, 'omni_purchase') || act(r.action_values, 'purchase');
