@@ -229,6 +229,58 @@ function ShoppingOverlapSection({ start, end }: { start: string; end: string }) 
   );
 }
 
+/** Month picker + CSV download of product title, SKU, quantity and net sales for the whole month. */
+function ExportProductSales({ color }: { color: string }) {
+  const months = useMemo(() => {
+    const out: { value: string; label: string }[] = [];
+    const now = new Date();
+    for (let i = 0; i < 13; i++) {
+      const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1));
+      out.push({ value: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`, label: d.toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' }) });
+    }
+    return out;
+  }, []);
+  const [month, setMonth] = useState(months[1]?.value ?? months[0].value); // default: last full month
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function download() {
+    setBusy(true); setErr('');
+    try {
+      const res = await fetch(`/api/shopify-product-sales?month=${month}`);
+      if (!res.ok) {
+        if (res.status === 401) throw new Error('Please sign in to the planner again, then retry.');
+        const j = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(j?.error ?? `Export failed (${res.status})`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `shopify-product-sales-${month}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Export failed'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-100 bg-white px-5 py-3 shadow-sm">
+      <div className="mr-auto">
+        <p className="text-sm font-semibold text-gray-900">Export product sales</p>
+        <p className="text-xs text-gray-400">CSV with product title, SKU, quantity and net sales (after discounts and returns, before GST and shipping)</p>
+      </div>
+      <select value={month} onChange={e => setMonth(e.target.value)} aria-label="Month to export"
+        className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700">
+        {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+      </select>
+      <button type="button" onClick={download} disabled={busy}
+        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-60" style={{ background: color }}>
+        {busy ? 'Preparing…' : 'Download CSV'}
+      </button>
+      {err && <p role="alert" className="w-full text-xs text-red-600">{err}</p>}
+    </div>
+  );
+}
+
 export default function EsgPanel({ color }: { color: string }) {
   const [range, setRange] = useState<RangeKey>('mtd');
   const [yoy, setYoy] = useState(false);
@@ -288,6 +340,7 @@ export default function EsgPanel({ color }: { color: string }) {
 
   return (
     <div className="space-y-5">
+      <ExportProductSales color={color} />
       {/* controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-fit flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
