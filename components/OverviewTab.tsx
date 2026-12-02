@@ -667,11 +667,12 @@ export default function OverviewTab({ onNavigate }: OverviewTabProps) {
       .catch(e => { setEsg(null); setEsgNote(e instanceof Error ? e.message : 'failed'); setEsgState('error'); });
   }, []);
 
-  const load = useCallback(async () => {
+  // force = the Refresh button: skip the saved copy so one click always shows the latest numbers
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/overview?range=${dateRange}`);
+      const res = await fetch(`/api/overview?range=${dateRange}${force ? `&fresh=${Date.now()}` : ''}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const overview = await res.json();
       setData(overview);
@@ -709,7 +710,7 @@ export default function OverviewTab({ onNavigate }: OverviewTabProps) {
       <div className="flex-1 flex items-center justify-center p-8">
         <div className="bg-red-50 border border-red-200 rounded-xl p-6 max-w-sm text-center">
           <p className="text-sm text-red-700 mb-3">{error || 'No data'}</p>
-          <button onClick={load} className="px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700">Retry</button>
+          <button onClick={() => load(true)} className="px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700">Retry</button>
         </div>
       </div>
     );
@@ -743,7 +744,7 @@ export default function OverviewTab({ onNavigate }: OverviewTabProps) {
                 </button>
               ))}
             </div>
-            <button onClick={load} className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-gray-600 bg-white border border-gray-200 rounded-xl shadow-sm hover:bg-gray-50">
+            <button onClick={() => load(true)} className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-gray-600 bg-white border border-gray-200 rounded-xl shadow-sm hover:bg-gray-50">
               <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 6.5a4.5 4.5 0 1 1-.9-2.7"/><polyline points="11 2 11 5 8 5"/></svg>
               Refresh
             </button>

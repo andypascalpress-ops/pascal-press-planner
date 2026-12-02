@@ -488,7 +488,8 @@ export async function GET(request: Request) {
       // Vercel edge caches each range value separately (URL includes ?range=…).
       // 2-min fresh + 1-min stale-while-revalidate avoids hitting 11 external APIs on every load.
       // today's figures refresh every couple of minutes; other ranges barely move, so they are kept longer (fewer function runs)
-      'Cache-Control': rangeParam === 'today' ? 'public, s-maxage=120, stale-while-revalidate=86400' : 'public, s-maxage=600, stale-while-revalidate=86400',
+      // ?fresh=… (the Refresh button) is never cached; otherwise a stale copy is served for at most an hour while it rebuilds
+      'Cache-Control': searchParams.get('fresh') ? 'private, no-store' : rangeParam === 'today' ? 'public, s-maxage=120, stale-while-revalidate=3600' : 'public, s-maxage=600, stale-while-revalidate=3600',
     },
   });
 }
