@@ -1868,3 +1868,10 @@ export async function fetchAiAssistantTraffic(property: 'pp' | 'etz', startDate:
     landingPages: [...pages.entries()].map(([page, v]) => ({ page, sessions: v.sessions, assistants: [...v.assistants] })).sort((a, b) => b.sessions - a.sessions).slice(0, 25),
   };
 }
+
+
+/** Diagnostic helper: run any report against the Pascal Press GA4 property (used by /api/ga4-day-check). */
+export async function runPpDiagnosticReport(body: object): Promise<any> {
+  const accessToken = await getAccessToken();
+  return runReport(accessToken, body);
+}
